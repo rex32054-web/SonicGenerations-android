@@ -1,1 +1,67 @@
+plugins {
+    id 'com.android.application'
+}
 
+def rexglueHostTool = project.findProperty("REXGLUE_HOST_TOOL") ?:
+        System.getenv("REXGLUE_HOST_TOOL")
+
+android {
+    namespace 'com.rex.sonicgenerations'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.rex.sonicgenerations'
+        minSdk 29
+        targetSdk 35
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                cppFlags '-std=c++23'
+                arguments(
+                    '-DANDROID_STL=c++_shared',
+                    '-DREXSDK_DIR=' + file('../../ios/rexglue-sdk').absolutePath,
+                    '-DREXGLUE_USE_VULKAN=ON',
+                    '-DREXGLUE_BUILD_TOOLS=OFF'
+                )
+
+                if (rexglueHostTool) {
+                    arguments '-DREXGLUE_HOST_TOOL=' +
+                            file(rexglueHostTool).absolutePath
+                }
+            }
+        }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += [
+                '../../ios/rexglue-sdk/thirdparty/sdl3/android-project/app/src/main/java'
+            ]
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('../../ios/sonicgenerations/CMakeLists.txt')
+            version '3.25.1'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
