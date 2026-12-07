@@ -45,8 +45,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             clang-18 \
             lld-18 \
-            libc++-18-dev \
-            libc++abi-18-dev \
             pkg-config \
             ninja-build \
             python3 \
@@ -78,27 +76,35 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Verificar C++23 y std::expected con libc++
+      - name: Verificar C++23, jthread y stop_token
         shell: bash
         run: |
           set -e
 
-          cat > /tmp/test_expected.cpp <<'EOF'
+          cat > /tmp/test_cpp23.cpp <<'EOF'
           #include <expected>
+          #include <thread>
+          #include <stop_token>
 
           int main() {
               std::expected<int, int> value = 1;
+
+              std::jthread worker([](std::stop_token token) {
+                  (void)token;
+              });
+
+              worker.request_stop();
               return value.value() - 1;
           }
           EOF
 
           clang++-18 \
-            -stdlib=libc++ \
             -std=c++23 \
+            -pthread \
             -fsyntax-only \
-            /tmp/test_expected.cpp
+            /tmp/test_cpp23.cpp
 
-          echo "Correcto: Clang 18 reconoce std::expected con libc++."
+          echo "Correcto: C++23, jthread y stop_token disponibles."
 
       - name: Compilar herramienta ReXGlue para Linux
         shell: bash
@@ -110,9 +116,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=clang++-18 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_FLAGS="-march=x86-64-v2" \
-            -DCMAKE_CXX_FLAGS="-stdlib=libc++ -std=c++23 -march=x86-64-v2" \
-            -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++" \
-            -DCMAKE_SHARED_LINKER_FLAGS="-stdlib=libc++" \
+            -DCMAKE_CXX_FLAGS="-std=c++23 -pthread -march=x86-64-v2" \
             -DREXGLUE_BUILD_TOOLS=ON \
             -DREXGLUE_USE_VULKAN=ON \
             -DREXGLUE_ENABLE_TRACY=OFF
