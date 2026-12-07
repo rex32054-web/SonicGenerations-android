@@ -48,9 +48,17 @@ jobs:
           gradle-version: '8.7'
           validate-wrappers: false
 
+      - name: Crear dummy REXGLUE_HOST_TOOL
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/build/dummy"
+          printf '#!/bin/sh\nexit 0\n' > "$GITHUB_WORKSPACE/build/dummy/rexglue"
+          chmod +x "$GITHUB_WORKSPACE/build/dummy/rexglue"
+          echo "REXGLUE_HOST_TOOL=$GITHUB_WORKSPACE/build/dummy/rexglue" >> "$GITHUB_ENV"
+
       - name: Compilar APK Debug
         working-directory: android
-        run: gradle assembleDebug
+        run: gradle assembleDebug -PREXGLUE_HOST_TOOL="$REXGLUE_HOST_TOOL"
 
       - name: Subir APK como Artifact
         uses: actions/upload-artifact@v4
