@@ -1,4 +1,3 @@
-
 name: Sonic Generations Android
 
 on:
@@ -46,6 +45,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             clang-18 \
             lld-18 \
+            libc++-18-dev \
+            libc++abi-18-dev \
             pkg-config \
             ninja-build \
             python3 \
@@ -121,6 +122,7 @@ jobs:
 
           clang++-18 \
             -std=c++23 \
+            -stdlib=libc++ \
             -march=x86-64-v3 \
             /tmp/test_expected.cpp \
             -o /tmp/test_expected
@@ -137,7 +139,8 @@ jobs:
             -DCMAKE_CXX_COMPILER=clang++-18 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_FLAGS="-march=x86-64-v3" \
-            -DCMAKE_CXX_FLAGS="-std=c++23 -march=x86-64-v3" \
+            -DCMAKE_CXX_FLAGS="-std=c++23 -stdlib=libc++ -march=x86-64-v3" \
+            -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -lc++abi" \
             -DREXGLUE_BUILD_TOOLS=ON \
             -DREXGLUE_USE_VULKAN=ON
 
