@@ -47,6 +47,7 @@ jobs:
             lld-18 \
             gcc-13 \
             g++-13 \
+            libstdc++-13-dev \
             pkg-config \
             ninja-build \
             python3 \
@@ -78,10 +79,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Verificar C++23 con Clang 18 y libstdc++ 13
+      - name: Verificar C++23 con Clang 18 y GCC 13
         shell: bash
         run: |
           set -e
+
+          GCC_DIR="/usr/lib/gcc/x86_64-linux-gnu/13"
+
+          if [ ! -d "$GCC_DIR" ]; then
+            echo "ERROR: No se encontró GCC 13 en $GCC_DIR"
+            exit 1
+          fi
 
           cat > /tmp/test_cpp23.cpp <<'EOF'
           #include <expected>
@@ -101,28 +109,30 @@ jobs:
           EOF
 
           clang++-18 \
-            --gcc-toolchain=/usr \
+            --gcc-install-dir="$GCC_DIR" \
             -stdlib=libstdc++ \
             -std=c++23 \
             -pthread \
             -fsyntax-only \
             /tmp/test_cpp23.cpp
 
-          echo "Correcto: Clang 18 y libstdc++ soportan las funciones C++23 necesarias."
+          echo "Correcto: Clang 18 encontró libstdc++ de GCC 13."
 
       - name: Compilar herramienta ReXGlue para Linux
         shell: bash
         run: |
           set -e
 
+          GCC_DIR="/usr/lib/gcc/x86_64-linux-gnu/13"
+
           cmake -S ios/rexglue-sdk -B build/host-rexglue -G Ninja \
             -DCMAKE_C_COMPILER=clang-18 \
             -DCMAKE_CXX_COMPILER=clang++-18 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_FLAGS="--gcc-toolchain=/usr -march=x86-64-v2" \
-            -DCMAKE_CXX_FLAGS="--gcc-toolchain=/usr -stdlib=libstdc++ -std=c++23 -pthread -march=x86-64-v2" \
-            -DCMAKE_EXE_LINKER_FLAGS="--gcc-toolchain=/usr -stdlib=libstdc++" \
-            -DCMAKE_SHARED_LINKER_FLAGS="--gcc-toolchain=/usr -stdlib=libstdc++" \
+            -DCMAKE_C_FLAGS="--gcc-install-dir=$GCC_DIR -march=x86-64-v2" \
+            -DCMAKE_CXX_FLAGS="--gcc-install-dir=$GCC_DIR -stdlib=libstdc++ -std=c++23 -pthread -march=x86-64-v2" \
+            -DCMAKE_EXE_LINKER_FLAGS="--gcc-install-dir=$GCC_DIR -stdlib=libstdc++" \
+            -DCMAKE_SHARED_LINKER_FLAGS="--gcc-install-dir=$GCC_DIR -stdlib=libstdc++" \
             -DREXGLUE_BUILD_TOOLS=ON \
             -DREXGLUE_USE_VULKAN=ON \
             -DREXGLUE_ENABLE_TRACY=OFF
