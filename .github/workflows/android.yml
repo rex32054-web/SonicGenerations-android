@@ -68,6 +68,8 @@ jobs:
           cmake -S ios/rexglue-sdk -B build/host-rexglue -G Ninja \
             -DCMAKE_C_COMPILER=clang-18 \
             -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_C_FLAGS="-march=x86-64-v3" \
+            -DCMAKE_CXX_FLAGS="-march=x86-64-v3" \
             -DREXGLUE_BUILD_TOOLS=ON \
             -DREXGLUE_USE_VULKAN=ON
           cmake --build build/host-rexglue --target rexglue -j 2
