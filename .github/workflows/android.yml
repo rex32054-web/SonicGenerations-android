@@ -1,3 +1,4 @@
+
 name: Android APK
 
 on:
@@ -30,16 +31,25 @@ jobs:
 
       - name: Verificar default.xex
         shell: bash
-        run: ls -lh ios/game_xex/default.xex
+        run: |
+          set -e
+          test -f ios/game_xex/default.xex
+          ls -lh ios/game_xex/default.xex
 
-      - name: Instalar librerías mínimas para ReXGlue
+      - name: Instalar dependencias Linux
         shell: bash
         run: |
+          set -e
+
           sudo apt-get update
+
           sudo apt-get install -y --no-install-recommends \
+            clang-18 \
+            pkg-config \
             ninja-build \
             libvulkan-dev \
             libx11-dev \
+            libx11-xcb-dev \
             libxext-dev \
             libxrandr-dev \
             libxcursor-dev \
@@ -47,24 +57,58 @@ jobs:
             libxfixes-dev \
             libxss-dev \
             libxtst-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
             libwayland-dev \
             wayland-protocols \
-            libxkbcommon-dev \
-            libgl1-mesa-dev
+            libegl-dev \
+            libdecor-0-dev \
+            libasound2-dev \
+            libpulse-dev \
+            libpipewire-0.3-dev \
+            libdbus-1-dev
 
-      - name: Compilar herramienta ReXGlue para el host
+      - name: Verificar compilador y dependencias
         shell: bash
         run: |
+          set -e
+
+          clang-18 --version
+          clang++-18 --version
+          pkg-config --modversion x11-xcb
+          pkg-config --modversion wayland-client
+          pkg-config --modversion vulkan
+
+      - name: Compilar herramienta ReXGlue para Linux
+        shell: bash
+        run: |
+          set -e
+
           cmake -S ios/rexglue-sdk -B build/host-rexglue -G Ninja \
-            -DCMAKE_C_COMPILER=clang \
-            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_FLAGS="-march=x86-64-v3" \
             -DCMAKE_CXX_FLAGS="-std=c++23 -march=x86-64-v3" \
             -DREXGLUE_BUILD_TOOLS=ON \
             -DREXGLUE_USE_VULKAN=ON
-          cmake --build build/host-rexglue --target rexglue -j 4
-          HOST_BIN=$(find build/host-rexglue -type f -name "rexglue" -executable | head -n 1)
+
+          cmake --build build/host-rexglue \
+            --target rexglue \
+            --parallel 4
+
+          HOST_BIN=$(find ios/rexglue-sdk/out/linux-amd64 \
+            -type f -name rexglue -executable -print -quit)
+
+          if [ -z "$HOST_BIN" ]; then
+            echo "ERROR: No se encontró el ejecutable rexglue."
+            exit 1
+          fi
+
           echo "REXGLUE_HOST_TOOL=$GITHUB_WORKSPACE/$HOST_BIN" >> "$GITHUB_ENV"
+
+          echo "Herramienta ReXGlue compilada:"
+          echo "$HOST_BIN"
 
       - name: Instalar Java 17
         uses: actions/setup-java@v4
@@ -72,17 +116,20 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Instalar NDK y CMake exactos
+      - name: Instalar Android SDK, NDK y CMake
         shell: bash
         run: |
           set -e
+
           SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
           yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
 
-          "$SDKMGR" "platform-tools" \
-                    "platforms;android-35" \
-                    "ndk;27.2.12479018" \
-                    "cmake;3.31.6"
+          "$SDKMGR" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "ndk;27.2.12479018" \
+            "cmake;3.31.6"
 
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
@@ -93,14 +140,25 @@ jobs:
           gradle-version: '8.7'
           validate-wrappers: false
 
-      - name: Compilar APK Debug
+      - name: Compilar APK Android ARM64
         working-directory: android
-        run: gradle assembleDebug -PREXGLUE_HOST_TOOL="$REXGLUE_HOST_TOOL"
+        shell: bash
+        run: |
+          set -e
+
+          gradle assembleDebug \
+            -PREXGLUE_HOST_TOOL="$REXGLUE_HOST_TOOL"
+
+      - name: Verificar APK generado
+        shell: bash
+        run: |
+          set -e
+          ls -lh android/app/build/outputs/apk/debug/*.apk
 
       - name: Subir APK como Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SonicGenerations-Android-Debug
+          name: SonicGenerations-Android-ARM64
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
