@@ -2,6 +2,9 @@ plugins {
     id 'com.android.application'
 }
 
+def rexglueHostTool = project.findProperty("REXGLUE_HOST_TOOL") ?:
+        System.getenv("REXGLUE_HOST_TOOL")
+
 android {
     namespace 'com.rex.sonicgenerations'
     compileSdk 35
@@ -24,10 +27,14 @@ android {
                 arguments(
                     '-DANDROID_STL=c++_shared',
                     '-DREXSDK_DIR=' + file('../../ios/rexglue-sdk').absolutePath,
-                    '-DREXGLUE_HOST_TOOL=' + file('../../build/dummy/rexglue').absolutePath,
                     '-DREXGLUE_USE_VULKAN=ON',
                     '-DREXGLUE_BUILD_TOOLS=OFF'
                 )
+
+                if (rexglueHostTool) {
+                    arguments '-DREXGLUE_HOST_TOOL=' +
+                            file(rexglueHostTool).absolutePath
+                }
             }
         }
     }
