@@ -21,10 +21,10 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags '-std=c++23'
-
                 arguments(
                     '-DANDROID_STL=c++_shared',
                     '-DREXSDK_DIR=' + file('../../ios/rexglue-sdk').absolutePath,
+                    '-DREXGLUE_HOST_TOOL=' + file('../../build/dummy/rexglue').absolutePath,
                     '-DREXGLUE_USE_VULKAN=ON',
                     '-DREXGLUE_BUILD_TOOLS=OFF'
                 )
@@ -43,7 +43,7 @@ android {
     externalNativeBuild {
         cmake {
             path file('../../ios/sonicgenerations/CMakeLists.txt')
-            version "3.31.6"
+            version '3.31.6'
         }
     }
 
@@ -51,7 +51,6 @@ android {
         release {
             minifyEnabled false
         }
-
         debug {
             minifyEnabled false
         }
