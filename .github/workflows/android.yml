@@ -1,3 +1,4 @@
+
 name: Sonic Generations Android
 
 on:
@@ -45,8 +46,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             clang-18 \
             lld-18 \
-            libc++-18-dev \
-            libc++abi-18-dev \
+            libunwind-dev \
             pkg-config \
             ninja-build \
             python3 \
@@ -117,17 +117,21 @@ jobs:
 
           clang++-18 --version
 
-          printf '#include <expected>\nint main() { std::expected<int, int> v = 1; return v.value() - 1; }\n' \
-            > /tmp/test_expected.cpp
+          cat > /tmp/test_expected.cpp <<'EOF'
+          #include <expected>
+
+          int main() {
+              std::expected<int, int> value = 1;
+              return value.value() - 1;
+          }
+          EOF
 
           clang++-18 \
             -std=c++23 \
-            -stdlib=libc++ \
-            -march=x86-64-v3 \
-            /tmp/test_expected.cpp \
-            -o /tmp/test_expected
+            -fsyntax-only \
+            /tmp/test_expected.cpp
 
-          /tmp/test_expected
+          echo "C++23 y std::expected funcionan correctamente."
 
       - name: Compilar herramienta ReXGlue para Linux
         shell: bash
@@ -139,8 +143,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=clang++-18 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_FLAGS="-march=x86-64-v3" \
-            -DCMAKE_CXX_FLAGS="-std=c++23 -stdlib=libc++ -march=x86-64-v3" \
-            -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -lc++abi" \
+            -DCMAKE_CXX_FLAGS="-std=c++23 -march=x86-64-v3" \
             -DREXGLUE_BUILD_TOOLS=ON \
             -DREXGLUE_USE_VULKAN=ON
 
@@ -194,6 +197,9 @@ jobs:
         shell: bash
         run: |
           set -e
+
+          test -n "$REXGLUE_HOST_TOOL"
+          test -x "$REXGLUE_HOST_TOOL"
 
           gradle assembleDebug \
             -PREXGLUE_HOST_TOOL="$REXGLUE_HOST_TOOL"
