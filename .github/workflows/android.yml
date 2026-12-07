@@ -56,7 +56,7 @@ jobs:
             -DCMAKE_C_COMPILER=clang-18 \
             -DCMAKE_CXX_COMPILER=clang++-18 \
             -DREXGLUE_BUILD_TOOLS=ON \
-            -DREXGLUE_USE_VULKAN=OFF
+            -DREXGLUE_USE_VULKAN=ON
           cmake --build build/host-rexglue --target rexglue -j 2
           HOST_BIN=$(find build/host-rexglue -type f -name "rexglue" -executable | head -n 1)
           echo "REXGLUE_HOST_TOOL=$GITHUB_WORKSPACE/$HOST_BIN" >> "$GITHUB_ENV"
