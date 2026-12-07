@@ -1,5 +1,4 @@
 
-
 name: Sonic Generations Android
 
 on:
@@ -46,10 +45,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             clang-18 \
             lld-18 \
-            gcc-13 \
-            g++-13 \
-            libstdc++-13-dev \
-            libunwind-dev \
+            libc++-18-dev \
+            libc++abi-18-dev \
             pkg-config \
             ninja-build \
             python3 \
@@ -81,17 +78,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Verificar C++23 y std::expected
+      - name: Verificar C++23 y std::expected con libc++
         shell: bash
         run: |
           set -e
-
-          GCC_DIR="/usr/lib/gcc/x86_64-linux-gnu/13"
-
-          test -d "$GCC_DIR"
-
-          clang++-18 --version
-          g++-13 --version
 
           cat > /tmp/test_expected.cpp <<'EOF'
           #include <expected>
@@ -103,27 +93,26 @@ jobs:
           EOF
 
           clang++-18 \
-            --gcc-install-dir="$GCC_DIR" \
-            -stdlib=libstdc++ \
+            -stdlib=libc++ \
             -std=c++23 \
             -fsyntax-only \
             /tmp/test_expected.cpp
 
-          echo "C++23 y std::expected funcionan con GCC 13."
+          echo "Correcto: Clang 18 reconoce std::expected con libc++."
 
       - name: Compilar herramienta ReXGlue para Linux
         shell: bash
         run: |
           set -e
 
-          GCC_DIR="/usr/lib/gcc/x86_64-linux-gnu/13"
-
           cmake -S ios/rexglue-sdk -B build/host-rexglue -G Ninja \
             -DCMAKE_C_COMPILER=clang-18 \
             -DCMAKE_CXX_COMPILER=clang++-18 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_FLAGS="--gcc-install-dir=$GCC_DIR -march=x86-64-v2" \
-            -DCMAKE_CXX_FLAGS="--gcc-install-dir=$GCC_DIR -stdlib=libstdc++ -std=c++23 -march=x86-64-v2" \
+            -DCMAKE_C_FLAGS="-march=x86-64-v2" \
+            -DCMAKE_CXX_FLAGS="-stdlib=libc++ -std=c++23 -march=x86-64-v2" \
+            -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-stdlib=libc++" \
             -DREXGLUE_BUILD_TOOLS=ON \
             -DREXGLUE_USE_VULKAN=ON \
             -DREXGLUE_ENABLE_TRACY=OFF
