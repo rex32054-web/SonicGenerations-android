@@ -26,7 +26,7 @@
 #include <rex/string/utf8.h>
 #include <rex/vec128.h>
 
-#if REX_PLATFORM_MAC
+#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID
 #include <locale.h>
 #endif
 
@@ -55,8 +55,8 @@ inline std::string to_hex_string(double value) {
 }
 
 inline std::string to_hex_string(const vec128_t& value) {
-  return fmt::format("[{:08X} {:08X} {:08X} {:08X}]", value.u32[0], value.u32[1], value.u32[2],
-                     value.u32[3]);
+  return fmt::format("[{:08X} {:08X} {:08X} {:08X}]", value.u32[0], value.u32[1],
+                     value.u32[2], value.u32[3]);
 }
 
 template <typename T>
@@ -86,78 +86,99 @@ inline T ifs(const std::string_view value, bool force_hex) {
   std::string_view range = value;
   bool is_hex = force_hex;
   bool is_negative = false;
+
   if (rex::string::utf8_starts_with(range, "-")) {
     is_negative = true;
     range = range.substr(1);
   }
+
   if (rex::string::utf8_starts_with(range, "0x")) {
     is_hex = true;
     range = range.substr(2);
   }
+
   if (rex::string::utf8_ends_with(range, "h")) {
     is_hex = true;
     range = range.substr(0, range.length() - 1);
   }
+
   T result;
+
   if (is_hex) {
     base = 16;
   }
+
   // TODO(gibbed): do something more with errors?
-  auto [p, error] = std::from_chars(range.data(), range.data() + range.size(), result, base);
+  auto [p, error] =
+      std::from_chars(range.data(), range.data() + range.size(), result, base);
+
   if (error != std::errc()) {
     assert_always();
     return T();
   }
+
   if (is_negative) {
     result = make_negative(result);
   }
+
   return result;
 }
 
-#if REX_PLATFORM_MAC
+#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID
 template <typename T>
-inline std::from_chars_result portable_float_from_chars(const char* first, const char* last,
+inline std::from_chars_result portable_float_from_chars(const char* first,
+                                                        const char* last,
                                                         T& value) {
   static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>);
 
-  // AppleClang's libc++ does not provide floating-point std::from_chars on all
-  // supported SDK versions. Match from_chars semantics with a C-locale parser:
+  // AppleClang's libc++ and Android NDK libc++ may not provide floating-point
+  // std::from_chars on all supported SDK/NDK versions. Match from_chars
+  // semantics with a C-locale parser:
   // no leading whitespace or '+', no global locale dependency, and distinct
   // invalid-input and range errors.
-  if (first == last || *first == '+' || *first == ' ' || *first == '\f' || *first == '\n' ||
-      *first == '\r' || *first == '\t' || *first == '\v') {
+  if (first == last || *first == '+' || *first == ' ' || *first == '\f' ||
+      *first == '\n' || *first == '\r' || *first == '\t' || *first == '\v') {
     return {first, std::errc::invalid_argument};
   }
 
   const size_t len = static_cast<size_t>(last - first);
   char buffer[128];
+
   if (len >= sizeof(buffer)) {
     return {first, std::errc::result_out_of_range};
   }
+
   std::memcpy(buffer, first, len);
   buffer[len] = '\0';
 
-  static locale_t c_numeric_locale = newlocale(LC_NUMERIC_MASK, "C", nullptr);
+  static locale_t c_numeric_locale =
+      newlocale(LC_NUMERIC_MASK, "C", nullptr);
+
   if (!c_numeric_locale) {
     return {first, std::errc::invalid_argument};
   }
 
   char* end = nullptr;
   errno = 0;
+
   T parsed_value;
+
   if constexpr (std::is_same_v<T, float>) {
     parsed_value = strtof_l(buffer, &end, c_numeric_locale);
   } else {
     parsed_value = strtod_l(buffer, &end, c_numeric_locale);
   }
+
   if (end == buffer) {
     return {first, std::errc::invalid_argument};
   }
+
   if (errno == ERANGE) {
     return {first + (end - buffer), std::errc::result_out_of_range};
   }
 
   value = parsed_value;
+
   return {first + (end - buffer), std::errc()};
 }
 #endif
@@ -166,44 +187,58 @@ inline std::from_chars_result portable_float_from_chars(const char* first, const
 template <typename T, typename PUN>
 inline T fpfs(const std::string_view value, bool force_hex) {
   static_assert(sizeof(T) == sizeof(PUN));
+
   std::string_view range = value;
   bool is_hex = force_hex;
   bool is_negative = false;
+
   if (rex::string::utf8_starts_with(range, "-")) {
     is_negative = true;
     range = range.substr(1);
   }
+
   if (rex::string::utf8_starts_with(range, "0x")) {
     is_hex = true;
     range = range.substr(2);
   }
+
   if (rex::string::utf8_ends_with(range, "h")) {
     is_hex = true;
     range = range.substr(0, range.length() - 1);
   }
+
   T result;
+
   if (is_hex) {
     PUN pun = from_string<PUN>(range, true);
+
     if (is_negative) {
       pun = make_negative(pun);
     }
+
     std::memcpy(&result, &pun, sizeof(PUN));
   } else {
-#if REX_PLATFORM_MAC
-    auto [p, error] = portable_float_from_chars(range.data(), range.data() + range.size(), result);
+#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID
+    auto [p, error] =
+        portable_float_from_chars(range.data(), range.data() + range.size(),
+                                  result);
 #else
-    auto [p, error] = std::from_chars(range.data(), range.data() + range.size(), result,
-                                      std::chars_format::general);
+    auto [p, error] =
+        std::from_chars(range.data(), range.data() + range.size(), result,
+                        std::chars_format::general);
 #endif
+
     // TODO(gibbed): do something more with errors?
     if (error != std::errc()) {
       assert_always();
       return T();
     }
+
     if (is_negative) {
       result = -result;
     }
   }
+
   return result;
 }
 
@@ -269,14 +304,17 @@ inline double from_string<double>(const std::string_view value, bool force_hex) 
 }
 
 template <>
-inline vec128_t from_string<vec128_t>(const std::string_view value, bool force_hex) {
+inline vec128_t from_string<vec128_t>(const std::string_view value,
+                                      bool force_hex) {
   if (!value.size()) {
     return vec128_t();
   }
+
   vec128_t v;
   auto p = value.data();
   auto end = value.data() + value.size();
   bool is_hex = force_hex;
+
   if (p != end && *p == '[') {
     is_hex = true;
     ++p;
@@ -287,24 +325,30 @@ inline vec128_t from_string<vec128_t>(const std::string_view value, bool force_h
     // Assume hex?
     is_hex = true;
   }
+
   if (p == end) {
     assert_always();
     return vec128_t();
   }
+
   if (is_hex) {
     for (size_t i = 0; i < 4; i++) {
       while (p != end && (*p == ' ' || *p == ',')) {
         ++p;
       }
+
       if (p == end) {
         assert_always();
         return vec128_t();
       }
+
       auto result = std::from_chars(p, end, v.u32[i], 16);
+
       if (result.ec != std::errc()) {
         assert_always();
         return vec128_t();
       }
+
       p = result.ptr;
     }
   } else {
@@ -312,22 +356,28 @@ inline vec128_t from_string<vec128_t>(const std::string_view value, bool force_h
       while (p != end && (*p == ' ' || *p == ',')) {
         ++p;
       }
+
       if (p == end) {
         assert_always();
         return vec128_t();
       }
-#if REX_PLATFORM_MAC
+
+#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID
       auto result = detail::portable_float_from_chars(p, end, v.f32[i]);
 #else
-      auto result = std::from_chars(p, end, v.f32[i], std::chars_format::general);
+      auto result =
+          std::from_chars(p, end, v.f32[i], std::chars_format::general);
 #endif
+
       if (result.ec != std::errc()) {
         assert_always();
         return vec128_t();
       }
+
       p = result.ptr;
     }
   }
+
   return v;
 }
 
