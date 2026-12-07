@@ -48,7 +48,7 @@ jobs:
             clang-18 \
             lld-18 \
             ninja-build \
-            libvulkan-dev
+            libvulkan-de \
             libx11-xcb-dev \
             libxcb1-dev
       - name: Configurar Gradle
