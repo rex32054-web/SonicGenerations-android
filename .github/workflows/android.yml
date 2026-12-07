@@ -1,5 +1,5 @@
 
-name: Android APK
+name: Sonic Generations Android
 
 on:
   push:
@@ -16,13 +16,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Descargar repositorio con submódulos
+      - name: Descargar repositorio y submodulos
         uses: actions/checkout@v4
         with:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Descargar default.xex desde repo privado
+      - name: Descargar default.xex
         uses: actions/checkout@v4
         with:
           repository: rex32054-web/xex
@@ -45,8 +45,10 @@ jobs:
 
           sudo apt-get install -y --no-install-recommends \
             clang-18 \
+            lld-18 \
             pkg-config \
             ninja-build \
+            python3 \
             libvulkan-dev \
             libx11-dev \
             libx11-xcb-dev \
@@ -68,16 +70,62 @@ jobs:
             libpipewire-0.3-dev \
             libdbus-1-dev
 
-      - name: Verificar compilador y dependencias
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Corregir include de std::expected
         shell: bash
         run: |
           set -e
 
-          clang-18 --version
+          HEADER="ios/rexglue-sdk/include/rex/system/map_parser.h"
+
+          test -f "$HEADER"
+
+          if ! grep -qE '^[[:space:]]*#include[[:space:]]*[<"]expected[>"]' "$HEADER"; then
+            python3 - "$HEADER" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          content = path.read_text()
+
+          if "#include <expected>" not in content:
+              if "#pragma once" in content:
+                  content = content.replace(
+                      "#pragma once",
+                      "#pragma once\n\n#include <expected>",
+                      1
+                  )
+              else:
+                  content = "#include <expected>\n" + content
+
+              path.write_text(content)
+          PY
+          fi
+
+          grep -n '#include <expected>' "$HEADER"
+
+      - name: Verificar compilador C++23
+        shell: bash
+        run: |
+          set -e
+
           clang++-18 --version
-          pkg-config --modversion x11-xcb
-          pkg-config --modversion wayland-client
-          pkg-config --modversion vulkan
+
+          printf '#include <expected>\nint main() { std::expected<int, int> v = 1; return v.value() - 1; }\n' \
+            > /tmp/test_expected.cpp
+
+          clang++-18 \
+            -std=c++23 \
+            -march=x86-64-v3 \
+            /tmp/test_expected.cpp \
+            -o /tmp/test_expected
+
+          /tmp/test_expected
 
       - name: Compilar herramienta ReXGlue para Linux
         shell: bash
@@ -97,35 +145,33 @@ jobs:
             --target rexglue \
             --parallel 4
 
-          HOST_BIN=$(find ios/rexglue-sdk/out/linux-amd64 \
-            -type f -name rexglue -executable -print -quit)
+          HOST_BIN="$(find build/host-rexglue ios/rexglue-sdk \
+            -type f -name rexglue -executable -print -quit)"
 
           if [ -z "$HOST_BIN" ]; then
             echo "ERROR: No se encontró el ejecutable rexglue."
             exit 1
           fi
 
-          echo "REXGLUE_HOST_TOOL=$GITHUB_WORKSPACE/$HOST_BIN" >> "$GITHUB_ENV"
+          HOST_BIN="$(realpath "$HOST_BIN")"
+
+          echo "REXGLUE_HOST_TOOL=$HOST_BIN" >> "$GITHUB_ENV"
 
           echo "Herramienta ReXGlue compilada:"
           echo "$HOST_BIN"
-
-      - name: Instalar Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
 
       - name: Instalar Android SDK, NDK y CMake
         shell: bash
         run: |
           set -e
 
-          SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 
-          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          test -x "$SDKMANAGER"
 
-          "$SDKMGR" \
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+
+          "$SDKMANAGER" \
             "platform-tools" \
             "platforms;android-35" \
             "ndk;27.2.12479018" \
@@ -149,13 +195,17 @@ jobs:
           gradle assembleDebug \
             -PREXGLUE_HOST_TOOL="$REXGLUE_HOST_TOOL"
 
-      - name: Verificar APK generado
+      - name: Verificar APK
         shell: bash
         run: |
           set -e
-          ls -lh android/app/build/outputs/apk/debug/*.apk
 
-      - name: Subir APK como Artifact
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+
+          test -f "$APK"
+          ls -lh "$APK"
+
+      - name: Subir APK
         uses: actions/upload-artifact@v4
         with:
           name: SonicGenerations-Android-ARM64
