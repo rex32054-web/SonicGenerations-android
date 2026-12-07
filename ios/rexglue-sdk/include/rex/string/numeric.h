@@ -1,3 +1,4 @@
+
 /**
  * @file        rex/string/numeric.h
  * @brief       Hex formatters and string-to-numeric parsers.
@@ -26,7 +27,7 @@
 #include <rex/string/utf8.h>
 #include <rex/vec128.h>
 
-#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID
+#if REX_PLATFORM_MAC || REX_PLATFORM_LINUX
 #include <locale.h>
 #endif
 
@@ -124,18 +125,15 @@ inline T ifs(const std::string_view value, bool force_hex) {
   return result;
 }
 
-#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID
+// Portable floating-point parser for Linux, macOS and Android.
+// Avoids relying on floating-point std::from_chars in older libc++ versions.
+#if REX_PLATFORM_MAC || REX_PLATFORM_LINUX
 template <typename T>
 inline std::from_chars_result portable_float_from_chars(const char* first,
                                                         const char* last,
                                                         T& value) {
   static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>);
 
-  // AppleClang's libc++ and Android NDK libc++ may not provide floating-point
-  // std::from_chars on all supported SDK/NDK versions. Match from_chars
-  // semantics with a C-locale parser:
-  // no leading whitespace or '+', no global locale dependency, and distinct
-  // invalid-input and range errors.
   if (first == last || *first == '+' || *first == ' ' || *first == '\f' ||
       *first == '\n' || *first == '\r' || *first == '\t' || *first == '\v') {
     return {first, std::errc::invalid_argument};
@@ -218,7 +216,7 @@ inline T fpfs(const std::string_view value, bool force_hex) {
 
     std::memcpy(&result, &pun, sizeof(PUN));
   } else {
-#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID
+#if REX_PLATFORM_MAC || REX_PLATFORM_LINUX
     auto [p, error] =
         portable_float_from_chars(range.data(), range.data() + range.size(),
                                   result);
@@ -245,8 +243,8 @@ inline T fpfs(const std::string_view value, bool force_hex) {
 }  // namespace detail
 
 // The single definition of what counts as a true boolean string. Config files,
-// the command line, cvar change callbacks and the settings UI all funnel
-// through here so a value accepted in one place can't be rejected in another.
+// the command line, cvar change callbacks and the settings UI all funnel through
+// here so a value accepted in one place can't be rejected in another.
 template <>
 inline bool from_string<bool>(const std::string_view value, bool force_hex) {
   (void)force_hex;
@@ -362,7 +360,7 @@ inline vec128_t from_string<vec128_t>(const std::string_view value,
         return vec128_t();
       }
 
-#if REX_PLATFORM_MAC || REX_PLATFORM_ANDROID
+#if REX_PLATFORM_MAC || REX_PLATFORM_LINUX
       auto result = detail::portable_float_from_chars(p, end, v.f32[i]);
 #else
       auto result =
