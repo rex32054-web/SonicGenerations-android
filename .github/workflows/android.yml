@@ -43,8 +43,8 @@ jobs:
           sudo apt-get update
 
           sudo apt-get install -y --no-install-recommends \
-            clang-18 \
-            lld-18 \
+            gcc-13 \
+            g++-13 \
             pkg-config \
             ninja-build \
             python3 \
@@ -76,7 +76,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Verificar C++23, jthread y stop_token
+      - name: Verificar C++23 con GCC 13
         shell: bash
         run: |
           set -e
@@ -98,13 +98,13 @@ jobs:
           }
           EOF
 
-          clang++-18 \
+          g++-13 \
             -std=c++23 \
             -pthread \
             -fsyntax-only \
             /tmp/test_cpp23.cpp
 
-          echo "Correcto: C++23, jthread y stop_token disponibles."
+          echo "Correcto: GCC 13 soporta expected, jthread y stop_token."
 
       - name: Compilar herramienta ReXGlue para Linux
         shell: bash
@@ -112,8 +112,8 @@ jobs:
           set -e
 
           cmake -S ios/rexglue-sdk -B build/host-rexglue -G Ninja \
-            -DCMAKE_C_COMPILER=clang-18 \
-            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_C_COMPILER=gcc-13 \
+            -DCMAKE_CXX_COMPILER=g++-13 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_FLAGS="-march=x86-64-v2" \
             -DCMAKE_CXX_FLAGS="-std=c++23 -pthread -march=x86-64-v2" \
