@@ -31,10 +31,12 @@ jobs:
         run: |
           SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          LATEST_CMAKE=$("$SDKMGR" --list | grep -o "cmake;3\.[0-9.]*" | sort -V | tail -n 1)
+          echo "Instalando: $LATEST_CMAKE"
           "$SDKMGR" "platform-tools" \
                     "platforms;android-35" \
                     "ndk;27.2.12479018" \
-                    "cmake;3.25.1"
+                    "$LATEST_CMAKE"
 
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
