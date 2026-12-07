@@ -1,4 +1,5 @@
 
+
 name: Sonic Generations Android
 
 on:
@@ -13,7 +14,7 @@ permissions:
 
 jobs:
   build-android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Descargar repositorio y submodulos
@@ -40,17 +41,20 @@ jobs:
         shell: bash
         run: |
           set -e
-
           sudo apt-get update
 
           sudo apt-get install -y --no-install-recommends \
             clang-18 \
             lld-18 \
+            gcc-13 \
+            g++-13 \
+            libstdc++-13-dev \
             libunwind-dev \
             pkg-config \
             ninja-build \
             python3 \
             libvulkan-dev \
+            libgtk-3-dev \
             libx11-dev \
             libx11-xcb-dev \
             libxext-dev \
@@ -77,45 +81,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Corregir include de std::expected
+      - name: Verificar C++23 y std::expected
         shell: bash
         run: |
           set -e
 
-          HEADER="ios/rexglue-sdk/include/rex/system/map_parser.h"
+          GCC_DIR="/usr/lib/gcc/x86_64-linux-gnu/13"
 
-          test -f "$HEADER"
-
-          if ! grep -qE '^[[:space:]]*#include[[:space:]]*[<"]expected[>"]' "$HEADER"; then
-            python3 - "$HEADER" <<'PY'
-          from pathlib import Path
-          import sys
-
-          path = Path(sys.argv[1])
-          content = path.read_text()
-
-          if "#include <expected>" not in content:
-              if "#pragma once" in content:
-                  content = content.replace(
-                      "#pragma once",
-                      "#pragma once\n\n#include <expected>",
-                      1
-                  )
-              else:
-                  content = "#include <expected>\n" + content
-
-              path.write_text(content)
-          PY
-          fi
-
-          grep -n '#include <expected>' "$HEADER"
-
-      - name: Verificar compilador C++23
-        shell: bash
-        run: |
-          set -e
+          test -d "$GCC_DIR"
 
           clang++-18 --version
+          g++-13 --version
 
           cat > /tmp/test_expected.cpp <<'EOF'
           #include <expected>
@@ -127,25 +103,30 @@ jobs:
           EOF
 
           clang++-18 \
+            --gcc-install-dir="$GCC_DIR" \
+            -stdlib=libstdc++ \
             -std=c++23 \
             -fsyntax-only \
             /tmp/test_expected.cpp
 
-          echo "C++23 y std::expected funcionan correctamente."
+          echo "C++23 y std::expected funcionan con GCC 13."
 
       - name: Compilar herramienta ReXGlue para Linux
         shell: bash
         run: |
           set -e
 
+          GCC_DIR="/usr/lib/gcc/x86_64-linux-gnu/13"
+
           cmake -S ios/rexglue-sdk -B build/host-rexglue -G Ninja \
             -DCMAKE_C_COMPILER=clang-18 \
             -DCMAKE_CXX_COMPILER=clang++-18 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_FLAGS="-march=x86-64-v3" \
-            -DCMAKE_CXX_FLAGS="-std=c++23 -march=x86-64-v3" \
+            -DCMAKE_C_FLAGS="--gcc-install-dir=$GCC_DIR -march=x86-64-v2" \
+            -DCMAKE_CXX_FLAGS="--gcc-install-dir=$GCC_DIR -stdlib=libstdc++ -std=c++23 -march=x86-64-v2" \
             -DREXGLUE_BUILD_TOOLS=ON \
-            -DREXGLUE_USE_VULKAN=ON
+            -DREXGLUE_USE_VULKAN=ON \
+            -DREXGLUE_ENABLE_TRACY=OFF
 
           cmake --build build/host-rexglue \
             --target rexglue \
@@ -160,7 +141,6 @@ jobs:
           fi
 
           HOST_BIN="$(realpath "$HOST_BIN")"
-
           echo "REXGLUE_HOST_TOOL=$HOST_BIN" >> "$GITHUB_ENV"
 
           echo "Herramienta ReXGlue compilada:"
@@ -172,7 +152,6 @@ jobs:
           set -e
 
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
           test -x "$SDKMANAGER"
 
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
@@ -208,9 +187,7 @@ jobs:
         shell: bash
         run: |
           set -e
-
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
-
           test -f "$APK"
           ls -lh "$APK"
 
