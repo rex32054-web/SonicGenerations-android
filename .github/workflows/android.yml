@@ -12,10 +12,10 @@ permissions:
 
 jobs:
   build-android:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Descargar repositorio
+      - name: Descargar repositorio con submódulos
         uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -27,67 +27,42 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Instalar NDK y CMake
+      - name: Instalar NDK y CMake más reciente
+        shell: bash
         run: |
+          set -e
           SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
-          LATEST_CMAKE=$("$SDKMGR" --list | grep -o "cmake;3\.[0-9.]*" | sort -V | tail -n 1)
-          echo "Instalando: $LATEST_CMAKE"
+
           "$SDKMGR" "platform-tools" \
                     "platforms;android-35" \
-                    "ndk;27.2.12479018" \
-                    "$LATEST_CMAKE"
+                    "ndk;27.2.12479018"
+
+          LATEST_CMAKE=$("$SDKMGR" --list \
+            | grep -oE 'cmake;[0-9]+(\.[0-9]+)+' \
+            | sort -Vu \
+            | tail -n 1)
+
+          if [ -z "$LATEST_CMAKE" ]; then
+            echo "No se encontró ninguna versión de CMake en sdkmanager."
+            exit 1
+          fi
+
+          echo "Instalando $LATEST_CMAKE"
+          "$SDKMGR" "$LATEST_CMAKE"
 
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
-      - name: Instalar herramientas nativas
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            clang-18 \
-            lld-18 \
-            ninja-build \
-            libvulkan-dev \
-            libx11-xcb-dev \
-            libxcb1-dev
-      - name: Configurar Gradle
+      - name: Configurar Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
           validate-wrappers: false
 
-      - name: Compilar herramienta ReXGlue para el host
-        run: |
-          cmake -S ios/rexglue-sdk -B build/rexglue-host \
-            -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER=clang-18 \
-            -DCMAKE_CXX_COMPILER=clang++-18 \
-            -DREXGLUE_BUILD_TOOLS=ON \
-            -DREXGLUE_USE_VULKAN=ON \
-            -DREXGLUE_USE_D3D12=OFF \
-            -DREXGLUE_ENABLE_TRACY=OFF \
-            -DREXGLUE_ENABLE_FIDELITYFX=OFF
-
-          cmake --build build/rexglue-host \
-            --target rexglue \
-            --parallel 2
-
-          REXGLUE_HOST_TOOL="$(find build/rexglue-host ios/rexglue-sdk/out -type f -name rexglue -executable -print -quit 2>/dev/null)"
-
-          if [ -z "$REXGLUE_HOST_TOOL" ]; then
-            echo "No se encontró el ejecutable host de ReXGlue."
-            exit 1
-          fi
-
-          echo "REXGLUE_HOST_TOOL=$GITHUB_WORKSPACE/$REXGLUE_HOST_TOOL" >> "$GITHUB_ENV"
-
       - name: Compilar APK Debug
         working-directory: android
-        run: |
-          gradle assembleDebug \
-            -PREXGLUE_HOST_TOOL="$REXGLUE_HOST_TOOL"
+        run: gradle assembleDebug
 
       - name: Subir APK como Artifact
         uses: actions/upload-artifact@v4
