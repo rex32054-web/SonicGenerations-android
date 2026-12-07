@@ -43,6 +43,8 @@ jobs:
           sudo apt-get update
 
           sudo apt-get install -y --no-install-recommends \
+            clang-18 \
+            lld-18 \
             gcc-13 \
             g++-13 \
             pkg-config \
@@ -76,7 +78,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Verificar C++23 con GCC 13
+      - name: Verificar C++23 con Clang 18 y libstdc++ 13
         shell: bash
         run: |
           set -e
@@ -98,13 +100,15 @@ jobs:
           }
           EOF
 
-          g++-13 \
+          clang++-18 \
+            --gcc-toolchain=/usr \
+            -stdlib=libstdc++ \
             -std=c++23 \
             -pthread \
             -fsyntax-only \
             /tmp/test_cpp23.cpp
 
-          echo "Correcto: GCC 13 soporta expected, jthread y stop_token."
+          echo "Correcto: Clang 18 y libstdc++ soportan las funciones C++23 necesarias."
 
       - name: Compilar herramienta ReXGlue para Linux
         shell: bash
@@ -112,11 +116,13 @@ jobs:
           set -e
 
           cmake -S ios/rexglue-sdk -B build/host-rexglue -G Ninja \
-            -DCMAKE_C_COMPILER=gcc-13 \
-            -DCMAKE_CXX_COMPILER=g++-13 \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_FLAGS="-march=x86-64-v2" \
-            -DCMAKE_CXX_FLAGS="-std=c++23 -pthread -march=x86-64-v2" \
+            -DCMAKE_C_FLAGS="--gcc-toolchain=/usr -march=x86-64-v2" \
+            -DCMAKE_CXX_FLAGS="--gcc-toolchain=/usr -stdlib=libstdc++ -std=c++23 -pthread -march=x86-64-v2" \
+            -DCMAKE_EXE_LINKER_FLAGS="--gcc-toolchain=/usr -stdlib=libstdc++" \
+            -DCMAKE_SHARED_LINKER_FLAGS="--gcc-toolchain=/usr -stdlib=libstdc++" \
             -DREXGLUE_BUILD_TOOLS=ON \
             -DREXGLUE_USE_VULKAN=ON \
             -DREXGLUE_ENABLE_TRACY=OFF
