@@ -49,7 +49,8 @@ jobs:
             lld-18 \
             ninja-build \
             libvulkan-dev
-
+            libx11-xcb-dev \
+            libxcb1-dev
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
