@@ -11,11 +11,26 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: sonic-generations-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-android:
+    name: Build Sonic Generations ARM64
     runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    env:
+      ANDROID_NDK_VERSION: 27.2.12479018
+      CMAKE_VERSION: 3.31.6
+      CMAKE_BUILD_PARALLEL_LEVEL: 2
 
     steps:
+      # --------------------------------------------------
+      # 1. DESCARGAR PROYECTOS
+      # --------------------------------------------------
+
       - name: Descargar repositorio y submodulos
         uses: actions/checkout@v4
         with:
@@ -32,14 +47,46 @@ jobs:
       - name: Verificar default.xex
         shell: bash
         run: |
-          set -e
-          test -f ios/game_xex/default.xex
+          set -euo pipefail
+
+          test -s ios/game_xex/default.xex
+
+          echo "default.xex encontrado:"
           ls -lh ios/game_xex/default.xex
+
+      # --------------------------------------------------
+      # 2. DIAGNOSTICO DEL RUNNER
+      # --------------------------------------------------
+
+      - name: Diagnosticar recursos Linux
+        shell: bash
+        run: |
+          echo "========== CPU =========="
+          nproc
+
+          echo "========== MEMORIA =========="
+          free -h
+
+          echo "========== DISCO =========="
+          df -h /
+
+          echo "========== CGROUP =========="
+          if [ -f /sys/fs/cgroup/memory.max ]; then
+            cat /sys/fs/cgroup/memory.max
+          fi
+
+          if [ -f /sys/fs/cgroup/memory.events ]; then
+            cat /sys/fs/cgroup/memory.events
+          fi
+
+      # --------------------------------------------------
+      # 3. DEPENDENCIAS LINUX
+      # --------------------------------------------------
 
       - name: Instalar dependencias Linux
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
           sudo apt-get update
 
@@ -73,16 +120,24 @@ jobs:
             libpipewire-0.3-dev \
             libdbus-1-dev
 
+      # --------------------------------------------------
+      # 4. JAVA
+      # --------------------------------------------------
+
       - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Verificar C++23, expected, jthread y stop_token
+      # --------------------------------------------------
+      # 5. COMPROBAR C++23
+      # --------------------------------------------------
+
+      - name: Verificar C++23 y libc++
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
           cat > /tmp/test_cpp23.cpp <<'EOF'
           #include <expected>
@@ -112,14 +167,20 @@ jobs:
 
           /tmp/test_cpp23
 
-          echo "Correcto: Clang 18, libc++ y las funciones C++23 necesarias funcionan."
+          echo "C++23 verificado correctamente."
 
-      - name: Compilar herramienta ReXGlue para Linux
+      # --------------------------------------------------
+      # 6. COMPILAR REGLUE HOST
+      # --------------------------------------------------
+
+      - name: Configurar herramienta ReXGlue Linux
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
-          cmake -S ios/rexglue-sdk -B build/host-rexglue -G Ninja \
+          cmake -S ios/rexglue-sdk \
+            -B build/host-rexglue \
+            -G Ninja \
             -DCMAKE_C_COMPILER=clang-18 \
             -DCMAKE_CXX_COMPILER=clang++-18 \
             -DCMAKE_BUILD_TYPE=Release \
@@ -131,17 +192,41 @@ jobs:
             -DREXGLUE_USE_VULKAN=ON \
             -DREXGLUE_ENABLE_TRACY=OFF
 
+      - name: Compilar herramienta ReXGlue
+        shell: bash
+        timeout-minutes: 120
+        run: |
+          set -euo pipefail
+
+          echo "Memoria antes de compilar:"
+          free -h
+
+          set +e
+
           cmake --build build/host-rexglue \
             --target rexglue \
-            --parallel 4
+            --parallel 2 2>&1 | tee /tmp/rexglue-build.log
+
+          BUILD_STATUS=${PIPESTATUS[0]}
+
+          set -e
+
+          echo "Memoria después de compilar:"
+          free -h
+
+          if [ -f /sys/fs/cgroup/memory.events ]; then
+            cat /sys/fs/cgroup/memory.events
+          fi
+
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            echo "ERROR: Falló la compilación de ReXGlue."
+            exit "$BUILD_STATUS"
+          fi
 
           HOST_BIN="$(find build/host-rexglue ios/rexglue-sdk \
             -type f -name rexglue -executable -print -quit)"
 
-          if [ -z "$HOST_BIN" ]; then
-            echo "ERROR: No se encontró el ejecutable rexglue."
-            exit 1
-          fi
+          test -n "$HOST_BIN"
 
           HOST_BIN="$(realpath "$HOST_BIN")"
 
@@ -149,15 +234,71 @@ jobs:
 
           echo "REXGLUE_HOST_TOOL=$HOST_BIN" >> "$GITHUB_ENV"
 
-          echo "Herramienta ReXGlue compilada:"
-          echo "$HOST_BIN"
+          echo "ReXGlue host compilado correctamente."
 
-      - name: Instalar Android SDK, NDK y CMake
+      # --------------------------------------------------
+      # 7. GENERAR CODIGO DEL JUEGO POR SEPARADO
+      # --------------------------------------------------
+
+      - name: Generar código recompilado Sonic Generations
         shell: bash
+        timeout-minutes: 240
         run: |
+          set -euo pipefail
+
+          test -n "$REXGLUE_HOST_TOOL"
+          test -x "$REXGLUE_HOST_TOOL"
+
+          echo "Memoria antes del codegen:"
+          free -h
+
+          cd ios/sonicgenerations
+
+          set +e
+
+          "$REXGLUE_HOST_TOOL" codegen \
+            sonicgenerations_manifest.toml \
+            2>&1 | tee /tmp/sonic-codegen.log
+
+          CODEGEN_STATUS=${PIPESTATUS[0]}
+
           set -e
 
+          echo "Memoria después del codegen:"
+          free -h
+
+          if [ -f /sys/fs/cgroup/memory.events ]; then
+            cat /sys/fs/cgroup/memory.events
+          fi
+
+          if [ "$CODEGEN_STATUS" -ne 0 ]; then
+            echo "ERROR: Falló la generación del código."
+            exit "$CODEGEN_STATUS"
+          fi
+
+          test -s generated/default/sources.cmake
+          test -s generated/default/codegen.d
+          test -s generated/default/sonicgenerations_pch.h
+
+          touch generated/default/codegen.build.stamp
+
+          echo "Código recompilado generado correctamente."
+
+          find generated/default \
+            -maxdepth 1 \
+            -type f | head -40
+
+      # --------------------------------------------------
+      # 8. ANDROID SDK
+      # --------------------------------------------------
+
+      - name: Instalar Android SDK NDK y CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
           test -x "$SDKMANAGER"
 
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
@@ -165,11 +306,15 @@ jobs:
           "$SDKMANAGER" \
             "platform-tools" \
             "platforms;android-35" \
-            "ndk;27.2.12479018" \
-            "cmake;3.31.6"
+            "ndk;${ANDROID_NDK_VERSION}" \
+            "cmake;${CMAKE_VERSION}"
 
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      # --------------------------------------------------
+      # 9. GRADLE
+      # --------------------------------------------------
 
       - name: Configurar Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -177,29 +322,87 @@ jobs:
           gradle-version: '8.7'
           validate-wrappers: false
 
-      - name: Compilar APK Android ARM64
-        working-directory: android
+      - name: Limitar memoria y paralelismo Gradle
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
+
+          cat > android/gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8
+          org.gradle.workers.max=2
+          org.gradle.parallel=false
+          org.gradle.daemon=false
+          org.gradle.vfs.watch=false
+          EOF
+
+          echo "Configuración de memoria Gradle aplicada."
+
+      # --------------------------------------------------
+      # 10. COMPILAR APK
+      # --------------------------------------------------
+
+      - name: Compilar APK Android ARM64
+        shell: bash
+        timeout-minutes: 240
+        run: |
+          set -euo pipefail
 
           test -n "$REXGLUE_HOST_TOOL"
           test -x "$REXGLUE_HOST_TOOL"
 
-          gradle assembleDebug \
-            -PREXGLUE_HOST_TOOL="$REXGLUE_HOST_TOOL"
+          test -f ios/sonicgenerations/generated/default/sources.cmake
+
+          echo "========== INICIO APK =========="
+          free -h
+
+          set +e
+
+          gradle \
+            --no-daemon \
+            --max-workers=2 \
+            --console=plain \
+            -PREXGLUE_HOST_TOOL="$REXGLUE_HOST_TOOL" \
+            -p android \
+            assembleDebug \
+            2>&1 | tee /tmp/android-build.log
+
+          BUILD_STATUS=${PIPESTATUS[0]}
+
+          set -e
+
+          echo "========== FIN APK =========="
+          free -h
+
+          if [ -f /sys/fs/cgroup/memory.events ]; then
+            cat /sys/fs/cgroup/memory.events
+          fi
+
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            echo "ERROR: Falló la compilación Android."
+            exit "$BUILD_STATUS"
+          fi
+
+      # --------------------------------------------------
+      # 11. VERIFICAR APK
+      # --------------------------------------------------
 
       - name: Verificar APK
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
 
-          test -f "$APK"
+          test -s "$APK"
+
+          echo "APK generado correctamente:"
           ls -lh "$APK"
 
-      - name: Subir APK
+      # --------------------------------------------------
+      # 12. SUBIR APK
+      # --------------------------------------------------
+
+      - name: Subir APK Android ARM64
         uses: actions/upload-artifact@v4
         with:
           name: SonicGenerations-Android-ARM64
